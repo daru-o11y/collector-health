@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>o11y-collector — AWS Architecture v2</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@4/dist/reveal.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@4/dist/theme/black.css">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--cy:#06b6d4;--pu:#8b5cf6;--gr:#10b981;--am:#f59e0b;--or:#f97316}
+.reveal{font-family:'DM Sans',sans-serif}
+.reveal code{font-family:'JetBrains Mono',monospace;font-size:.65em;background:rgba(255,255,255,.07);padding:.1em .3em;border-radius:4px}
+.reveal h1{font-size:2.4em;background:linear-gradient(135deg,var(--cy),var(--pu));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.reveal h2{font-size:1.4em;margin-bottom:.6em}
+.badge{display:inline-block;padding:.25rem .8rem;border-radius:999px;font-size:.5em;font-weight:600;letter-spacing:.04em;text-transform:uppercase;background:rgba(6,182,212,.1);color:var(--cy);border:1px solid rgba(6,182,212,.2);margin-top:.5rem}
+/* flow */
+.flow{display:flex;align-items:center;gap:.4rem;justify-content:center;flex-wrap:wrap;margin:.3rem 0}
+.fb{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:.5rem .8rem;text-align:center;min-width:100px}
+.fb .i{font-size:1.2rem}.fb .n{font-size:.6rem;font-weight:700}.fb .d{font-size:.48rem;color:#64748b;line-height:1.4}
+.fa{color:var(--cy);font-size:.9rem}
+/* panels */
+.panels{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;text-align:left;font-size:.55rem;max-width:850px;margin:.4rem auto 0}
+.pan{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06);border-radius:8px;padding:.6rem .8rem}
+.pan h3{font-size:.65rem;font-weight:700;margin-bottom:.3rem;display:flex;align-items:center;gap:.3rem}
+.pan h3 .dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.pan ul{list-style:none;padding:0;margin:0}
+.pan li{color:#94a3b8;padding:.15rem 0;border-bottom:1px solid rgba(255,255,255,.04);line-height:1.5}
+.pan li:last-child{border-bottom:none}
+.pan li strong{color:#e2e8f0}
+/* timeline */
+.tl{display:flex;gap:0;justify-content:center;margin-top:.5rem;position:relative}
+.tl::before{content:'';position:absolute;top:22px;left:18%;right:18%;height:2px;background:linear-gradient(90deg,var(--gr),var(--cy),var(--pu),var(--am))}
+.ph{text-align:center;width:140px;position:relative;z-index:1}
+.ph .dt{width:10px;height:10px;border-radius:50%;margin:18px auto 6px;border:2px solid}
+.ph .dt.on{background:var(--gr);border-color:var(--gr);box-shadow:0 0 8px rgba(16,185,129,.4)}
+.ph .dt.nx{border-color:var(--cy);background:transparent}
+.ph .pl{font-size:.6rem;font-weight:700}.ph .pd{font-size:.48rem;color:#94a3b8;line-height:1.4}
+/* cost table */
+.cost-tbl{width:90%;max-width:750px;margin:.5rem auto 0;border-collapse:collapse;font-size:.6rem}
+.cost-tbl th{text-align:left;padding:.35rem .6rem;color:var(--cy);border-bottom:2px solid rgba(6,182,212,.2);font-weight:700}
+.cost-tbl td{padding:.3rem .6rem;border-bottom:1px solid rgba(255,255,255,.05);color:#94a3b8}
+.cost-tbl td:last-child{text-align:right;font-family:'JetBrains Mono',monospace;color:#e2e8f0}
+.cost-tbl tr.total td{border-top:2px solid rgba(6,182,212,.25);color:var(--gr);font-weight:700;font-size:.7rem;padding-top:.5rem}
+.cost-tbl .note{font-size:.48rem;color:#475569;font-style:italic}
+</style>
+</head>
+<body>
+<div class="reveal">
+<div class="slides">
+
+<!-- SLIDE 1: Title + Architecture flow + Panels -->
+<section data-background-gradient="linear-gradient(135deg,#0a0e17,#111827)">
+  <h1>o11y-collector</h1>
+  <p style="font-size:.7rem;color:#64748b;margin:0">AWS Architecture v2 · Collector Gateway + AMP</p>
+  <span class="badge">Edge Collectors → Gateway → AMP + DynamoDB → Dashboard</span>
+
+  <div class="flow" style="margin-top:.8rem">
+    <div class="fb" style="border-color:rgba(249,115,22,.25)"><div class="i">📡</div><div class="n">Edge Collectors</div><div class="d">N cuentas · :8888</div></div>
+    <div class="fa">→</div>
+    <div class="fb" style="border-color:rgba(139,92,246,.25)"><div class="i">🔭</div><div class="n">Gateway</div><div class="d">ECS Fargate · OTLP</div></div>
+    <div class="fa">→</div>
+    <div class="fb" style="border-color:rgba(16,185,129,.25)"><div class="i">📊</div><div class="n">AMP</div><div class="d">remote_write</div></div>
+    <div class="fb" style="border-color:rgba(245,158,11,.25)"><div class="i">🗄️</div><div class="n">DynamoDB</div><div class="d">put_item</div></div>
+    <div class="fa">→</div>
+    <div class="fb" style="border-color:rgba(6,182,212,.25)"><div class="i">⚡</div><div class="n">Lambda</div><div class="d">PromQL + Scan</div></div>
+    <div class="fa">→</div>
+    <div class="fb" style="border-color:rgba(6,182,212,.25)"><div class="i">💻</div><div class="n">Dashboard</div><div class="d">:5173</div></div>
+  </div>
+
+  <div class="panels">
+    <div class="pan">
+      <h3><span class="dot" style="background:var(--pu)"></span>Gateway</h3>
+      <ul>
+        <li><strong>Receiver:</strong> <code>otlp</code> gRPC/HTTP</li>
+        <li><strong>Processors:</strong> <code>batch</code>, <code>attributes</code> (account/region)</li>
+        <li><strong>Exporters:</strong> <code>prometheusremotewrite</code> → AMP, custom → DynamoDB</li>
+        <li><strong>Deploy:</strong> 0.25 vCPU, 0.5GB · ~$15-30/mes</li>
+      </ul>
+    </div>
+    <div class="pan">
+      <h3><span class="dot" style="background:var(--gr)"></span>AMP</h3>
+      <ul>
+        <li><strong>Queries:</strong> PromQL — <code>rate()</code>, <code>avg_over_time()</code></li>
+        <li><strong>Retención:</strong> 150 días default</li>
+        <li><strong>Costo:</strong> ~$0.03/10K samples · ~$15-25/mes</li>
+        <li><strong>Auth:</strong> SigV4 · Lambda usa IAM role</li>
+      </ul>
+    </div>
+    <div class="pan">
+      <h3><span class="dot" style="background:var(--am)"></span>DynamoDB</h3>
+      <ul>
+        <li><strong>Datos:</strong> account, region, status, version</li>
+        <li><strong>Tracking:</strong> lastSeen, endpoint</li>
+        <li><strong>Uso:</strong> Inventario vivo de collectors</li>
+      </ul>
+    </div>
+    <div class="pan">
+      <h3><span class="dot" style="background:var(--cy)"></span>Alerting</h3>
+      <ul>
+        <li><strong>CloudWatch:</strong> collector down alarm</li>
+        <li><strong>Threshold:</strong> queue &gt; 80%</li>
+        <li><strong>Detección:</strong> ausencia de métricas en AMP</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- SLIDE 2: Costos -->
+<section data-background-gradient="linear-gradient(135deg,#0a0e17,#0f172a)">
+  <h2 style="background:linear-gradient(135deg,var(--gr),var(--cy));-webkit-background-clip:text;-webkit-text-fill-color:transparent">💰 Costos Estimados</h2>
+  <p style="font-size:.55rem;color:#64748b;margin-bottom:.3rem">Escenario: 10 edge collectors · us-east-1</p>
+  <table class="cost-tbl">
+    <tr><th>Servicio</th><th>Detalle</th><th>$/mes</th></tr>
+    <tr><td><strong>ECS Fargate</strong></td><td>Gateway · 0.25 vCPU, 0.5GB · 24/7</td><td>~$15</td></tr>
+    <tr><td><strong>AMP — Ingesta</strong></td><td>~$0.03/10K samples · ~500K samples/mes</td><td>~$1.50</td></tr>
+    <tr><td><strong>AMP — Queries</strong></td><td>~$0.10/billion samples scanned</td><td>~$2</td></tr>
+    <tr><td><strong>AMP — Storage</strong></td><td>$0.03/GB-mes · retención 150d</td><td>~$1</td></tr>
+    <tr><td><strong>DynamoDB</strong></td><td>On-demand · ~10 writes/min, scans esporádicos</td><td>~$2</td></tr>
+    <tr><td><strong>Lambda</strong></td><td>Query API · ~1K invocaciones/día · 128MB</td><td>~$0.50</td></tr>
+    <tr><td><strong>CloudWatch</strong></td><td>2 alarmas + logs básicos</td><td>~$2</td></tr>
+    <tr><td><strong>Networking</strong></td><td>VPC, NAT (si aplica), data transfer</td><td>~$5</td></tr>
+    <tr class="total"><td></td><td>Total estimado</td><td>~$29/mes</td></tr>
+  </table>
+  <p style="font-size:.45rem;color:#475569;margin-top:.5rem">* Estimación conservadora. Sin NAT Gateway (~$32/mes extra si se requiere). Free tier puede reducir Lambda y DynamoDB.</p>
+</section>
+
+<!-- SLIDE 3: Roadmap -->
+<section data-background-gradient="linear-gradient(135deg,#0a0e17,#0f172a)">
+  <h2 style="background:linear-gradient(135deg,var(--cy),var(--pu));-webkit-background-clip:text;-webkit-text-fill-color:transparent">Roadmap</h2>
+  <div class="tl">
+    <div class="ph">
+      <div class="dt on"></div>
+      <div class="pl" style="color:var(--gr)">Ahora</div>
+      <div class="pd">Frontend local<br><code>npm run dev</code><br>datos mock</div>
+    </div>
+    <div class="ph">
+      <div class="dt nx"></div>
+      <div class="pl" style="color:var(--cy)">Siguiente</div>
+      <div class="pd">Deploy Gateway<br>+ AMP + DynamoDB<br>en AWS</div>
+    </div>
+    <div class="ph">
+      <div class="dt nx" style="border-color:var(--pu)"></div>
+      <div class="pl" style="color:var(--pu)">Después</div>
+      <div class="pd">Lambda +<br>API Gateway<br>datos reales</div>
+    </div>
+    <div class="ph">
+      <div class="dt nx" style="border-color:var(--am)"></div>
+      <div class="pl" style="color:var(--am)">Final</div>
+      <div class="pd">CloudFront + S3<br>publicar web<br>producción</div>
+    </div>
+  </div>
+  <p style="font-size:.55rem;color:#475569;margin-top:1.5rem">o11y-collector · AWS Architecture v2 · Abril 2026</p>
+</section>
+
+</div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@4/dist/reveal.js"></script>
+<script>Reveal.initialize({hash:true,transition:'fade',controls:true,progress:true,center:true});</script>
+</body>
+</html>
