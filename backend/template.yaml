@@ -1,1 +1,73 @@
-# TODO: SAM/CloudFormation template — Lambda functions, API Gateway, IAM roles
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+
+Parameters:
+  AMPWorkspaceId:
+    Type: String
+  DynamoDBTableName:
+    Type: String
+    Default: collector-inventory
+  Environment:
+    Type: String
+    Default: production
+
+Globals:
+  Function:
+    Runtime: python3.12
+    MemorySize: 256
+    Timeout: 30
+    Architectures: [arm64]
+
+Resources:
+  MetricsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/metrics.handler
+      CodeUri: .
+      Environment:
+        Variables:
+          AMP_WORKSPACE_ID: !Ref AMPWorkspaceId
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: aps:QueryMetrics
+              Resource: !Sub arn:aws:aps:${AWS::Region}:${AWS::AccountId}:workspace/${AMPWorkspaceId}
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            Path: /api/metrics
+            Method: GET
+            ApiId: !Ref Api
+
+  CollectorsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/collectors.handler
+      CodeUri: .
+      Environment:
+        Variables:
+          DYNAMODB_TABLE: !Ref DynamoDBTableName
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref DynamoDBTableName
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            Path: /api/collectors
+            Method: GET
+            ApiId: !Ref Api
+
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: !Ref Environment
+      CorsConfiguration:
+        AllowOrigins: ["*"]
+        AllowMethods: ["GET"]
+        AllowHeaders: ["Content-Type"]
+
+Outputs:
+  ApiUrl:
+    Value: !Sub https://${Api}.execute-api.${AWS::Region}.amazonaws.com/${Environment}

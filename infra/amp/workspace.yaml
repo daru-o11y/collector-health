@@ -1,1 +1,22 @@
-# TODO: AMP workspace + remote_write endpoint config
+AWSTemplateFormatVersion: '2010-09-09'
+
+Parameters:
+  WorkspaceAlias:
+    Type: String
+    Default: collector-health
+
+Resources:
+  AMPWorkspace:
+    Type: AWS::APS::Workspace
+    Properties:
+      Alias: !Ref WorkspaceAlias
+
+Outputs:
+  WorkspaceId:
+    Value: !Ref AMPWorkspace
+    Export:
+      Name: !Sub ${AWS::StackName}-WorkspaceId
+  RemoteWriteEndpoint:
+    Value: !GetAtt AMPWorkspace.PrometheusEndpoint
+    Export:
+      Name: !Sub ${AWS::StackName}-RemoteWriteEndpoint

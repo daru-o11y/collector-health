@@ -1,0 +1,97 @@
+variables:
+  AWS_DEFAULT_REGION: us-east-1
+  ECR_REPO_NAME: collector-health-frontend
+  # Set in GitLab CI/CD Settings → Variables (masked):
+  # AWS_ACCOUNT_ID, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
+  # VPC_ID, SUBNET_IDS, CERTIFICATE_ARN
+
+stages:
+  - build
+  - deploy-infra
+  - deploy-backend
+  - deploy-frontend
+
+build:
+  stage: build
+  image: node:20-alpine
+  script:
+    - npm ci
+    - npm run build
+  artifacts:
+    paths: [dist/]
+  only: [main]
+
+deploy-amp:
+  stage: deploy-infra
+  image: amazon/aws-cli
+  script:
+    - aws cloudformation deploy
+      --template-file infra/amp/workspace.yaml
+      --stack-name collector-health-amp
+      --no-fail-on-empty-changeset
+  only: [main]
+
+deploy-dynamodb:
+  stage: deploy-infra
+  image: amazon/aws-cli
+  script:
+    - aws cloudformation deploy
+      --template-file infra/dynamodb/table.yaml
+      --stack-name collector-health-dynamodb
+      --no-fail-on-empty-changeset
+  only: [main]
+
+deploy-ecs-infra:
+  stage: deploy-infra
+  image: amazon/aws-cli
+  script:
+    - aws cloudformation deploy
+      --template-file infra/frontend/ecs-service.yaml
+      --stack-name collector-health-ecs
+      --capabilities CAPABILITY_IAM
+      --parameter-overrides
+        VpcId=$VPC_ID
+        SubnetIds=$SUBNET_IDS
+        CertificateArn=$CERTIFICATE_ARN
+        ECRImageUri=${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com/${ECR_REPO_NAME}:latest
+      --no-fail-on-empty-changeset
+  only: [main]
+
+deploy-backend:
+  stage: deploy-backend
+  image: python:3.12
+  needs: [deploy-amp, deploy-dynamodb]
+  before_script:
+    - pip install aws-sam-cli
+  script:
+    - AMP_WS_ID=$(aws cloudformation describe-stacks --stack-name collector-health-amp --query "Stacks[0].Outputs[?OutputKey=='WorkspaceId'].OutputValue" --output text)
+    - DDB_TABLE=$(aws cloudformation describe-stacks --stack-name collector-health-dynamodb --query "Stacks[0].Outputs[?OutputKey=='TableName'].OutputValue" --output text)
+    - cd backend
+    - sam build
+    - sam deploy
+      --stack-name collector-health-backend
+      --capabilities CAPABILITY_IAM
+      --resolve-s3
+      --no-fail-on-empty-changeset
+      --parameter-overrides
+        AMPWorkspaceId=$AMP_WS_ID
+        DynamoDBTableName=$DDB_TABLE
+  only: [main]
+
+deploy-frontend:
+  stage: deploy-frontend
+  image: docker:latest
+  services: [docker:dind]
+  needs: [build, deploy-ecs-infra]
+  variables:
+    DOCKER_TLS_CERTDIR: ""
+  before_script:
+    - apk add --no-cache aws-cli
+  script:
+    - ECR_URI=${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com/${ECR_REPO_NAME}
+    - aws ecr get-login-password | docker login --username AWS --password-stdin ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_DEFAULT_REGION}.amazonaws.com
+    - docker build -f infra/frontend/Dockerfile -t ${ECR_URI}:${CI_COMMIT_SHORT_SHA} -t ${ECR_URI}:latest .
+    - docker push ${ECR_URI}:${CI_COMMIT_SHORT_SHA}
+    - docker push ${ECR_URI}:latest
+    - aws ecs update-service --cluster collector-health-production --service $(aws cloudformation describe-stacks --stack-name collector-health-ecs --query "Stacks[0].Outputs[?OutputKey=='ServiceName'].OutputValue" --output text) --force-new-deployment
+  only: [main]
