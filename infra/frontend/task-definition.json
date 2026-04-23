@@ -1,0 +1,5 @@
+# TODO: ECS task definition para el frontend (Fargate)
+# - Image: ECR repo del frontend
+# - CPU: 256, Memory: 512
+# - Port: 80
+# - Health check: /healthcheck

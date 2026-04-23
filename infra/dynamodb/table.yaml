@@ -1,0 +1,4 @@
+# TODO: DynamoDB table — collectors inventory
+# - PK: account#region
+# - SK: collectorId
+# - Attributes: name, status, version, endpoint, lastSeen, environment
